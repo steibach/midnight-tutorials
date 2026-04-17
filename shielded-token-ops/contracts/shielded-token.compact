@@ -1,0 +1,266 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// Shielded Token Operations Contract
+// ============================================================================
+// This contract demonstrates shielded (private) token operations on Midnight.
+// Shielded tokens provide:
+// - Encrypted balances and transaction amounts
+// - Zero-knowledge proofs for privacy
+// - Full transaction confidentiality
+//
+// Operations covered:
+// - mintShieldedToken: Create private tokens with evolveNonce
+// - sendShielded: Transfer with change management via ShieldedSendResult
+// - sendImmediateShielded to shieldedBurnAddress(): Burn tokens
+// - mint_and_send atomic pattern
+//
+// IMPORTANT: Freshly minted coins must be committed on-chain before spending
+// (Merkle tree constraint)
+// ============================================================================
+
+// Contract state: Track minted coins awaiting Merkle tree commitment
+export ledger pendingCoins: Vector<ShieldedCoinInfo>;
+export ledger totalMinted: Uint<128>;
+export ledger totalBurned: Uint<128>;
+
+// Nonce management for unique coin generation
+export ledger currentNonce: Bytes<32>;
+
+// ============================================================================
+// Initialization
+// ============================================================================
+export circuit initialize(): [] {
+    pendingCoins = Vector<ShieldedCoinInfo>::empty();
+    totalMinted = 0;
+    totalBurned = 0;
+    currentNonce = pad(32, "initial-nonce");
+}
+
+// ============================================================================
+// Minting Shielded Tokens
+// ============================================================================
+// Mint shielded tokens to the contract
+// Uses evolveNonce to ensure unique coin commitments
+//
+// Parameters:
+//   domainSep: Domain separator for token type
+//   value: Amount to mint
+//   nonce: Unique nonce for this mint operation
+// Returns:
+//   ShieldedCoinInfo - The newly minted coin
+export circuit mintShielded(
+    domainSep: Bytes<32>,
+    value: Uint<64>,
+    nonce: Bytes<32>
+): ShieldedCoinInfo {
+    // Mint the shielded token to contract
+    const coin = mintShieldedToken(
+        disclose(domainSep),
+        disclose(value),
+        disclose(nonce),
+        right<ZswapCoinPublicKey, ContractAddress>(kernel.self())
+    );
+    
+    // Add to pending coins (awaiting Merkle tree commitment)
+    pendingCoins = pendingCoins.append(coin);
+    
+    // Update total minted
+    totalMinted = totalMinted + (value as Uint<128>);
+    
+    // Evolve nonce for next mint
+    currentNonce = evolveNonce(disclose(nonce));
+    
+    return coin;
+}
+
+// ============================================================================
+// Atomic Mint and Send Pattern
+// ============================================================================
+// Mint and send in a single atomic operation
+// This avoids the Merkle tree timing constraint
+//
+// Parameters:
+//   domainSep: Domain separator
+//   mintValue: Amount to mint
+//   mintNonce: Nonce for minting
+//   publicKey: Recipient's shielded public key
+//   sendValue: Amount to send to recipient
+// Returns:
+//   ShieldedSendResult - Contains change coin if any
+export circuit mintAndSend(
+    domainSep: Bytes<32>,
+    mintValue: Uint<64>,
+    mintNonce: Bytes<32>,
+    publicKey: ZswapCoinPublicKey,
+    sendValue: Uint<128>
+): ShieldedSendResult {
+    // First mint to contract
+    const mintedCoin = mintShieldedToken(
+        disclose(domainSep),
+        disclose(mintValue),
+        disclose(mintNonce),
+        right<ZswapCoinPublicKey, ContractAddress>(kernel.self())
+    );
+    
+    // Create qualified coin info for spending
+    // Note: mt_index is 0 because we're using it immediately in same transaction
+    const qualified = QualifiedShieldedCoinInfo {
+        nonce: mintedCoin.nonce,
+        color: mintedCoin.color,
+        value: mintedCoin.value,
+        mt_index: 0 as Uint<64>
+    };
+    
+    // Send to recipient
+    const result = sendShielded(
+        disclose(qualified),
+        left<ZswapCoinPublicKey, ContractAddress>(disclose(publicKey)),
+        disclose(sendValue)
+    );
+    
+    // Update total minted
+    totalMinted = totalMinted + (mintValue as Uint<128>);
+    
+    // Evolve nonce
+    currentNonce = evolveNonce(disclose(mintNonce));
+    
+    return result;
+}
+
+// ============================================================================
+// Sending Shielded Tokens
+// ============================================================================
+// Send shielded tokens to a recipient
+// Handles change automatically via ShieldedSendResult
+//
+// IMPORTANT: The input coin must be committed in the Merkle tree
+// (i.e., from a previous transaction, not freshly minted in same tx)
+//
+// Parameters:
+//   input: QualifiedShieldedCoinInfo - Coin to spend
+//   publicKey: Recipient's shielded public key
+//   value: Amount to send
+// Returns:
+//   ShieldedSendResult - Contains change coin (input.value - sendValue)
+export circuit sendShieldedTokens(
+    input: QualifiedShieldedCoinInfo,
+    publicKey: ZswapCoinPublicKey,
+    value: Uint<128>
+): ShieldedSendResult {
+    // Validate input coin value is sufficient
+    assert(input.value >= value, "Insufficient coin value");
+    
+    // Send shielded tokens
+    const result = sendShielded(
+        disclose(input),
+        left<ZswapCoinPublicKey, ContractAddress>(disclose(publicKey)),
+        disclose(value)
+    );
+    
+    return result;
+}
+
+// ============================================================================
+// Receiving Shielded Tokens
+// ============================================================================
+// Receive shielded tokens into the contract
+//
+// Parameters:
+//   coin: ShieldedCoinInfo - The coin being received
+export circuit receiveShieldedTokens(coin: ShieldedCoinInfo): [] {
+    receiveShielded(disclose(coin));
+    
+    // Track in pending coins
+    pendingCoins = pendingCoins.append(coin);
+}
+
+// ============================================================================
+// Burning Shielded Tokens
+// ============================================================================
+// Burn tokens by sending to the shielded burn address
+// This permanently removes tokens from circulation
+//
+// Parameters:
+//   input: QualifiedShieldedCoinInfo - Coin to burn
+export circuit burnShielded(input: QualifiedShieldedCoinInfo): [] {
+    // Send to shielded burn address
+    // shieldedBurnAddress() is a built-in constant
+    sendImmediateShielded(
+        disclose(input),
+        disclose(shieldedBurnAddress()),
+        disclose(input.value)
+    );
+    
+    // Update total burned
+    totalBurned = totalBurned + input.value;
+}
+
+// ============================================================================
+// Batch Operations
+// ============================================================================
+// Send to multiple recipients in one transaction
+// Efficient for airdrops or payroll
+//
+// Parameters:
+//   input: Coin to spend
+//   recipients: Array of (publicKey, amount) pairs
+export circuit batchSend(
+    input: QualifiedShieldedCoinInfo,
+    recipients: Vector<(ZswapCoinPublicKey, Uint<128>)>
+): Vector<ShieldedSendResult> {
+    // Calculate total send amount
+    var totalSend: Uint<128> = 0;
+    for (i in 0..recipients.length()) {
+        const (_, amount) = recipients[i];
+        totalSend = totalSend + amount;
+    }
+    
+    // Validate sufficient funds
+    assert(input.value >= totalSend, "Insufficient coin value for batch send");
+    
+    // Execute sends
+    var results = Vector<ShieldedSendResult>::empty();
+    for (i in 0..recipients.length()) {
+        const (pk, amount) = recipients[i];
+        const result = sendShielded(
+            disclose(input),
+            left<ZswapCoinPublicKey, ContractAddress>(disclose(pk)),
+            disclose(amount)
+        );
+        results = results.append(result);
+    }
+    
+    return results;
+}
+
+// ============================================================================
+// Query Functions
+// ============================================================================
+
+// Get total minted tokens
+export circuit getTotalMinted(): Uint<128> {
+    return disclose(totalMinted);
+}
+
+// Get total burned tokens
+export circuit getTotalBurned(): Uint<128> {
+    return disclose(totalBurned);
+}
+
+// Get pending coins count
+export circuit getPendingCoinsCount(): Uint<64> {
+    return disclose(pendingCoins.length() as Uint<64>);
+}
+
+// Get current nonce
+export circuit getCurrentNonce(): Bytes<32> {
+    return disclose(currentNonce);
+}
+
+// Get circulating supply (minted - burned)
+export circuit getCirculatingSupply(): Uint<128> {
+    return disclose(totalMinted - totalBurned);
+}

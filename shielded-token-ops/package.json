@@ -1,0 +1,21 @@
+{
+  "name": "midnight-shielded-token-ops",
+  "version": "1.0.0",
+  "description": "Tutorial: Shielded Token Operations with Test Suite on Midnight Network",
+  "scripts": {
+    "compile": "compact compile contracts/shielded-token.compact contracts/managed/shielded-token",
+    "test:local": "vitest run --config vitest.config.local.ts",
+    "test:watch": "vitest watch",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "^0.15.0",
+    "@midnight-ntwrk/ledger": "^8.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0",
+    "vitest": "^1.0.0",
+    "@vitest/coverage-v8": "^1.0.0"
+  }
+}

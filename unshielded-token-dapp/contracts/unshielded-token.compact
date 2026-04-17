@@ -1,0 +1,133 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// Unshielded Token Contract
+// ============================================================================
+// This contract demonstrates unshielded token operations on Midnight Network.
+// Unshielded tokens are transparent (non-private) and suitable for:
+// - Public token balances
+// - Non-sensitive transactions
+// - Lower computational cost compared to shielded tokens
+//
+// Operations:
+// - mintUnshieldedToken: Create new tokens
+// - sendUnshielded: Transfer tokens to users
+// - receiveUnshielded: Accept incoming tokens
+// ============================================================================
+
+// Public state: Track total supply and contract balance
+export ledger totalSupply: Uint<128>;
+export ledger contractBalance: Uint<128>;
+
+// Token color (unique identifier for this token type)
+export ledger tokenColor: Bytes<32>;
+
+// ============================================================================
+// Initialization Circuit
+// ============================================================================
+// Called once during deployment to initialize the token
+export circuit initialize(): [] {
+    // Create a unique token color using the contract address
+    tokenColor = tokenType(
+        disclose(pad(32, "unshielded-tutorial-token")),
+        disclose(kernel.self())
+    );
+    totalSupply = 0;
+    contractBalance = 0;
+}
+
+// ============================================================================
+// Minting Circuit
+// ============================================================================
+// Mint new unshielded tokens to the contract
+// Parameters:
+//   amount: Number of tokens to mint (up to 2^64 - 1)
+// Returns:
+//   Transaction hash (Bytes<32>)
+export circuit mint(amount: Uint<64>): Bytes<32> {
+    // Mint tokens to the contract address
+    const mintedColor = mintUnshieldedToken(
+        disclose(pad(32, "unshielded-tutorial-token")),
+        disclose(amount),
+        left<ContractAddress, UserAddress>(kernel.self())
+    );
+    
+    // Update state
+    totalSupply = totalSupply + (amount as Uint<128>);
+    contractBalance = contractBalance + (amount as Uint<128>);
+    
+    return mintedColor;
+}
+
+// ============================================================================
+// Send Circuit
+// ============================================================================
+// Send unshielded tokens to a user address
+// Parameters:
+//   recipient: User address to receive tokens
+//   amount: Number of tokens to send
+export circuit send(recipient: UserAddress, amount: Uint<64>): [] {
+    // Validate contract has sufficient balance
+    assert(contractBalance >= (amount as Uint<128>), "Insufficient contract balance");
+    
+    // Send tokens to the recipient
+    sendUnshielded(
+        disclose(tokenColor),
+        disclose(amount) as Uint<128>,
+        right<ContractAddress, UserAddress>(disclose(recipient))
+    );
+    
+    // Update contract balance
+    contractBalance = contractBalance - (amount as Uint<128>);
+}
+
+// ============================================================================
+// Receive Circuit
+// ============================================================================
+// Receive unshielded tokens into the contract
+// Parameters:
+//   amount: Number of tokens to receive
+export circuit receive(amount: Uint<128>): [] {
+    // Receive tokens from external source
+    receiveUnshielded(disclose(tokenColor), disclose(amount));
+    
+    // Update contract balance
+    contractBalance = contractBalance + amount;
+}
+
+// ============================================================================
+// Burn Circuit
+// ============================================================================
+// Burn tokens from the contract balance (reduce total supply)
+// Parameters:
+//   amount: Number of tokens to burn
+export circuit burn(amount: Uint<64>): [] {
+    // Validate contract has sufficient balance
+    assert(contractBalance >= (amount as Uint<128>), "Insufficient balance to burn");
+    
+    // Send to burn address (default Bytes<32> represents NIGHT burn)
+    // For custom token, we just reduce the balance without actual send
+    contractBalance = contractBalance - (amount as Uint<128>);
+    totalSupply = totalSupply - (amount as Uint<128>);
+}
+
+// ============================================================================
+// Query Functions (View-only, no state changes)
+// ============================================================================
+
+// Get total supply
+export circuit getTotalSupply(): Uint<128> {
+    return disclose(totalSupply);
+}
+
+// Get contract balance
+export circuit getContractBalance(): Uint<128> {
+    return disclose(contractBalance);
+}
+
+// Get token color
+export circuit getTokenColor(): Bytes<32> {
+    return disclose(tokenColor);
+}
