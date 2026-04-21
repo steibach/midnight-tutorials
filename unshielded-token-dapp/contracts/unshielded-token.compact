@@ -44,21 +44,21 @@ export circuit initialize(): [] {
 // Mint new unshielded tokens to the contract
 // Parameters:
 //   amount: Number of tokens to mint (up to 2^64 - 1)
-// Returns:
-//   Transaction hash (Bytes<32>)
-export circuit mint(amount: Uint<64>): Bytes<32> {
+export circuit mint(amount: Uint<64>): [] {
     // Mint tokens to the contract address
-    const mintedColor = mintUnshieldedToken(
+    // mintUnshieldedToken creates the tokens and assigns them to the recipient
+    const disclosedAmount = disclose(amount);
+    mintUnshieldedToken(
         disclose(pad(32, "unshielded-tutorial-token")),
-        disclose(amount),
+        disclosedAmount,
         left<ContractAddress, UserAddress>(kernel.self())
     );
     
     // Update state
-    totalSupply = totalSupply + (amount as Uint<128>);
-    contractBalance = contractBalance + (amount as Uint<128>);
-    
-    return mintedColor;
+    const newTotalSupply = disclose(totalSupply) + (disclosedAmount as Uint<128>);
+    const newContractBalance = disclose(contractBalance) + (disclosedAmount as Uint<128>);
+    totalSupply = (newTotalSupply as Uint<128>);
+    contractBalance = (newContractBalance as Uint<128>);
 }
 
 // ============================================================================
@@ -68,19 +68,23 @@ export circuit mint(amount: Uint<64>): Bytes<32> {
 // Parameters:
 //   recipient: User address to receive tokens
 //   amount: Number of tokens to send
-export circuit send(recipient: UserAddress, amount: Uint<64>): [] {
+export circuit sendTokens(recipient: UserAddress, amount: Uint<64>): [] {
+    // Disclose the amount for use in ledger operations
+    const disclosedAmount = disclose(amount);
+    
     // Validate contract has sufficient balance
-    assert(contractBalance >= (amount as Uint<128>), "Insufficient contract balance");
+    assert(contractBalance >= (disclosedAmount as Uint<128>), "Insufficient contract balance");
     
     // Send tokens to the recipient
     sendUnshielded(
         disclose(tokenColor),
-        disclose(amount) as Uint<128>,
+        disclosedAmount as Uint<128>,
         right<ContractAddress, UserAddress>(disclose(recipient))
     );
     
     // Update contract balance
-    contractBalance = contractBalance - (amount as Uint<128>);
+    const newBalance = disclose(contractBalance) - (disclosedAmount as Uint<128>);
+    contractBalance = (newBalance as Uint<128>);
 }
 
 // ============================================================================
@@ -89,12 +93,16 @@ export circuit send(recipient: UserAddress, amount: Uint<64>): [] {
 // Receive unshielded tokens into the contract
 // Parameters:
 //   amount: Number of tokens to receive
-export circuit receive(amount: Uint<128>): [] {
+export circuit receiveTokens(amount: Uint<128>): [] {
+    // Disclose the amount for use in ledger operations
+    const disclosedAmount = disclose(amount);
+    
     // Receive tokens from external source
-    receiveUnshielded(disclose(tokenColor), disclose(amount));
+    receiveUnshielded(disclose(tokenColor), disclosedAmount);
     
     // Update contract balance
-    contractBalance = contractBalance + amount;
+    const newBalance = disclose(contractBalance) + disclosedAmount;
+    contractBalance = (newBalance as Uint<128>);
 }
 
 // ============================================================================
@@ -104,13 +112,18 @@ export circuit receive(amount: Uint<128>): [] {
 // Parameters:
 //   amount: Number of tokens to burn
 export circuit burn(amount: Uint<64>): [] {
+    // Disclose the amount for use in ledger operations
+    const disclosedAmount = disclose(amount);
+    
     // Validate contract has sufficient balance
-    assert(contractBalance >= (amount as Uint<128>), "Insufficient balance to burn");
+    assert(contractBalance >= (disclosedAmount as Uint<128>), "Insufficient balance to burn");
     
     // Send to burn address (default Bytes<32> represents NIGHT burn)
     // For custom token, we just reduce the balance without actual send
-    contractBalance = contractBalance - (amount as Uint<128>);
-    totalSupply = totalSupply - (amount as Uint<128>);
+    const newBalance = disclose(contractBalance) - (disclosedAmount as Uint<128>);
+    const newSupply = disclose(totalSupply) - (disclosedAmount as Uint<128>);
+    contractBalance = (newBalance as Uint<128>);
+    totalSupply = (newSupply as Uint<128>);
 }
 
 // ============================================================================

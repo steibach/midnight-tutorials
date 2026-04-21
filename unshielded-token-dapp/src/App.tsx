@@ -150,10 +150,10 @@ export const UnshieldedTokenDApp: React.FC = () => {
       
       await wallet.executeContract({
         contractAddress: CONTRACT_ADDRESS,
-        operation: 'send',
+        operation: 'sendTokens',
         arguments: [recipientAddress, amount],
         witness: {
-          kind: 'send',
+          kind: 'sendTokens',
           arguments: [recipientAddress, amount]
         }
       });
@@ -180,10 +180,10 @@ export const UnshieldedTokenDApp: React.FC = () => {
       
       await wallet.executeContract({
         contractAddress: CONTRACT_ADDRESS,
-        operation: 'receive',
+        operation: 'receiveTokens',
         arguments: [amount],
         witness: {
-          kind: 'receive',
+          kind: 'receiveTokens',
           arguments: [amount]
         }
       });

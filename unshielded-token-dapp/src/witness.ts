@@ -42,27 +42,27 @@ export async function mintWitness(amount: bigint): Promise<ContractOperation> {
 }
 
 /**
- * Witness for the send circuit
+ * Witness for the sendTokens circuit
  * @param recipient - User address to receive tokens
  * @param amount - Number of tokens to send
  */
-export async function sendWitness(
+export async function sendTokensWitness(
   recipient: UserAddress,
   amount: bigint
 ): Promise<ContractOperation> {
   return {
-    kind: 'send',
+    kind: 'sendTokens',
     arguments: [recipient, amount]
   };
 }
 
 /**
- * Witness for the receive circuit
+ * Witness for the receiveTokens circuit
  * @param amount - Number of tokens to receive
  */
-export async function receiveWitness(amount: bigint): Promise<ContractOperation> {
+export async function receiveTokensWitness(amount: bigint): Promise<ContractOperation> {
   return {
-    kind: 'receive',
+    kind: 'receiveTokens',
     arguments: [amount]
   };
 }
